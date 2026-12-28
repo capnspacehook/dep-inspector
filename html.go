@@ -285,12 +285,35 @@ func findModuleURLs(capMods []capModule) ([]string, map[string]moduleURL, error)
 	return slices.Collect(maps.Keys(modURLs)), modURLs, nil
 }
 
+// See https://labix.org/gopkg.in for the short and owner-qualified forms.
+func gopkgInRemote(modPath string) (string, error) {
+	prefix, _, ok := module.SplitPathVersion(modPath)
+	if !ok {
+		return "", fmt.Errorf("invalid gopkg.in module path %q", modPath)
+	}
+	name := strings.TrimPrefix(prefix, "gopkg.in/")
+	owner, repo, qualified := strings.Cut(name, "/")
+	if !qualified {
+		owner, repo = "go-"+name, name
+	}
+	if owner == "" || repo == "" || strings.Contains(repo, "/") {
+		return "", fmt.Errorf("invalid gopkg.in module path %q", modPath)
+	}
+	return "https://github.com/" + owner + "/" + repo, nil
+}
+
 func findModuleURL(modPath, version, localPath string) (moduleURL, error) {
 	remote := "https://" + modPath
 	if strings.HasPrefix(modPath, "golang.org/x/") {
 		remote = "https://github.com/golang/" + strings.TrimPrefix(modPath, "golang.org/x/")
 	}
-	if !strings.HasPrefix(modPath, "github.com/") && !strings.HasPrefix(modPath, "gitlab.com/") {
+	if strings.HasPrefix(modPath, "gopkg.in/") {
+		var err error
+		remote, err = gopkgInRemote(modPath)
+		if err != nil {
+			return moduleURL{}, err
+		}
+	} else if !strings.HasPrefix(modPath, "github.com/") && !strings.HasPrefix(modPath, "gitlab.com/") {
 		repo, err := vcs.NewRepo(remote, localPath)
 		if err != nil {
 			return moduleURL{}, fmt.Errorf("error finding remote repository for dependency: %w", err)
